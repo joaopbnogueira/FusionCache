@@ -72,6 +72,18 @@ internal sealed partial class BackplaneAccessor
 		return res;
 	}
 
+	// LITERALS INSTEAD OF A CONCATENATION, SINCE THE DESCRIPTION IS BUILT ON EVERY PUBLISH BUT ONLY USED IN LOGS
+	private static string GetSendingDescription(bool isAutoRecovery, bool isBackground)
+	{
+		return (isAutoRecovery, isBackground) switch
+		{
+			(false, false) => "sending a backplane notification",
+			(false, true) => "sending a backplane notification (background)",
+			(true, false) => "sending a backplane notification (auto-recovery)",
+			(true, true) => "sending a backplane notification (auto-recovery) (background)"
+		};
+	}
+
 	private void ProcessError(string operationId, string key, Exception exc, string actionDescription)
 	{
 		if (exc is SyntheticTimeoutException)

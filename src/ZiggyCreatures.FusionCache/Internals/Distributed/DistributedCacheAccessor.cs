@@ -8,6 +8,11 @@ namespace ZiggyCreatures.Caching.Fusion.Internals.Distributed;
 
 internal sealed partial class DistributedCacheAccessor
 {
+	// CONSTANTS, SO THE LOG-ONLY DESCRIPTIONS HAVE ONE OWNER AND ARE JOINED AT COMPILE TIME
+	private const string SetEntryDescription = "setting entry in distributed";
+	private const string RemoveEntryDescription = "removing entry from distributed";
+	private const string BackgroundSuffix = " (background)";
+
 	private readonly IDistributedCache _cache;
 	private readonly IFusionCacheSerializer _serializer;
 	private readonly FusionCacheOptions _options;

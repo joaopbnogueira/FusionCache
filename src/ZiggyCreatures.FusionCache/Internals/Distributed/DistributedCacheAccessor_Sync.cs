@@ -146,7 +146,7 @@ internal partial class DistributedCacheAccessor
 				// EVENT
 				_events.OnSet(operationId, key);
 			},
-			"setting entry in distributed" + isBackground.ToString(" (background)"),
+			isBackground ? SetEntryDescription + BackgroundSuffix : SetEntryDescription,
 			options,
 			token
 		);
@@ -171,8 +171,10 @@ internal partial class DistributedCacheAccessor
 		try
 		{
 			timeout ??= options.GetAppropriateDistributedCacheTimeout(_options, hasFallbackValue);
+			// CAPTURE A LOCAL: CAPTURING THE PARAMETER WOULD ALLOCATE THE CLOSURE EVEN WHEN THE CIRCUIT BREAKER RETURNS EARLY
+			var localKey = key;
 			data = RunUtils.RunSyncFuncWithTimeout<byte[]?>(
-				_ => _cache.Get(MaybeProcessCacheKey(key)),
+				_ => _cache.Get(MaybeProcessCacheKey(localKey)),
 				timeout.Value,
 				true,
 				token: token
@@ -321,7 +323,7 @@ internal partial class DistributedCacheAccessor
 				// EVENT
 				_events.OnRemove(operationId, key);
 			},
-			"removing entry from distributed" + isBackground.ToString(" (background)"),
+			isBackground ? RemoveEntryDescription + BackgroundSuffix : RemoveEntryDescription,
 			options,
 			token
 		);

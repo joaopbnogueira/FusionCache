@@ -358,6 +358,25 @@ public partial class L1Tests
 	}
 
 	[Fact]
+	public async Task GetOrSetWithDefaultValueDoesNotEagerRefreshAsync()
+	{
+		using var cache = new FusionCache(new FusionCacheOptions());
+		var eagerRefreshCount = 0;
+		cache.Events.EagerRefresh += (_, _) => Interlocked.Increment(ref eagerRefreshCount);
+		var options = new FusionCacheEntryOptions(TimeSpan.FromSeconds(10)) { EagerRefreshThreshold = 0.01f };
+
+		await cache.GetOrSetAsync("foo", 42, options, token: TestContext.Current.CancellationToken);
+		// PAST THE EAGER REFRESH THRESHOLD (1% OF 10 SEC = 100 MS)
+		await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+		var value = await cache.GetOrSetAsync("foo", 21, options, token: TestContext.Current.CancellationToken);
+		// GIVE A (WRONGLY) STARTED BACKGROUND REFRESH THE TIME TO RUN
+		await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+
+		Assert.Equal(42, value);
+		Assert.Equal(0, eagerRefreshCount);
+	}
+
+	[Fact]
 	public async Task ThrottleDurationWorksCorrectlyAsync()
 	{
 		using var cache = new FusionCache(new FusionCacheOptions());

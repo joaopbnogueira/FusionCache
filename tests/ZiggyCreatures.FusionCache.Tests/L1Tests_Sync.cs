@@ -299,6 +299,25 @@ public partial class L1Tests
 	}
 
 	[Fact]
+	public void GetOrSetWithDefaultValueDoesNotEagerRefresh()
+	{
+		using var cache = new FusionCache(new FusionCacheOptions());
+		var eagerRefreshCount = 0;
+		cache.Events.EagerRefresh += (_, _) => Interlocked.Increment(ref eagerRefreshCount);
+		var options = new FusionCacheEntryOptions(TimeSpan.FromSeconds(10)) { EagerRefreshThreshold = 0.01f };
+
+		cache.GetOrSet("foo", 42, options, token: TestContext.Current.CancellationToken);
+		// PAST THE EAGER REFRESH THRESHOLD (1% OF 10 SEC = 100 MS)
+		Thread.Sleep(TimeSpan.FromMilliseconds(300));
+		var value = cache.GetOrSet("foo", 21, options, token: TestContext.Current.CancellationToken);
+		// GIVE A (WRONGLY) STARTED BACKGROUND REFRESH THE TIME TO RUN
+		Thread.Sleep(TimeSpan.FromMilliseconds(300));
+
+		Assert.Equal(42, value);
+		Assert.Equal(0, eagerRefreshCount);
+	}
+
+	[Fact]
 	public void ThrottleDurationWorksCorrectly()
 	{
 		using var cache = new FusionCache(new FusionCacheOptions());

@@ -12,6 +12,13 @@ public partial class FusionCache
 {
 	// GET OR SET
 
+	// A SEPARATE METHOD, SO THE CALLER DOES NOT ALLOCATE THIS CLOSURE ON EVERY CALL
+	private void StartEagerRefreshWithAsyncFactory<TValue>(string operationId, string key, string originalKey, string[]? tags, Func<FusionCacheFactoryExecutionContext<TValue>, CancellationToken, Task<TValue>> factory, FusionCacheEntryOptions options, IFusionCacheMemoryEntry memoryEntry, object memoryLockObj, CancellationToken token)
+	{
+		var parentContext = Activity.Current?.Context ?? default;
+		_ = Task.Run(() => MaybeExecuteEagerRefreshWithAsyncFactoryAsync(operationId, key, originalKey, tags, factory, options, memoryEntry, memoryLockObj, parentContext, token).AsTask());
+	}
+
 	private async ValueTask MaybeExecuteEagerRefreshWithAsyncFactoryAsync<TValue>(string operationId, string key, string originalKey, string[]? tags, Func<FusionCacheFactoryExecutionContext<TValue>, CancellationToken, Task<TValue>> factory, FusionCacheEntryOptions options, IFusionCacheMemoryEntry memoryEntry, object? memoryLockObj, ActivityContext parentContext, CancellationToken token)
 	{
 		// TRY WITH DISTRIBUTED CACHE (IF ANY)
@@ -133,7 +140,8 @@ public partial class FusionCache
 		BackgroundCompleteFactory<TValue>(operationId, key, ctx, factoryTask, options, memoryLockObj, distributedLockObj, activity);
 	}
 
-	private async ValueTask<IFusionCacheMemoryEntry?> GetOrSetEntryInternalAsync<TValue>(string operationId, string key, string originalKey, string[]? tags, Func<FusionCacheFactoryExecutionContext<TValue>, CancellationToken, Task<TValue>> factory, bool isRealFactory, MaybeValue<TValue> failSafeDefaultValue, FusionCacheEntryOptions options, Activity? activity, CancellationToken token)
+	// WHEN factory IS null (GetOrSet WITH A DEFAULT VALUE), failSafeDefaultValue IS THE VALUE TO SET
+	private async ValueTask<IFusionCacheMemoryEntry?> GetOrSetEntryInternalAsync<TValue>(string operationId, string key, string originalKey, string[]? tags, Func<FusionCacheFactoryExecutionContext<TValue>, CancellationToken, Task<TValue>>? factory, MaybeValue<TValue> failSafeDefaultValue, FusionCacheEntryOptions options, Activity? activity, CancellationToken token)
 	{
 		IFusionCacheMemoryEntry? memoryEntry = null;
 		bool memoryEntryIsValid = false;
@@ -155,7 +163,7 @@ public partial class FusionCache
 			// VALID CACHE ENTRY
 
 			// CHECK FOR EAGER REFRESH
-			if (isRealFactory && memoryEntry.ShouldEagerlyRefresh())
+			if (factory is not null && memoryEntry.ShouldEagerlyRefresh())
 			{
 				// RESET EAGER REFRESH
 				if (memoryEntry!.Metadata is not null)
@@ -173,11 +181,7 @@ public partial class FusionCache
 				}
 				else
 				{
-					var currentContext = Activity.Current?.Context ?? default;
-					_ = Task.Run(async () =>
-					{
-						await MaybeExecuteEagerRefreshWithAsyncFactoryAsync<TValue>(operationId, key, originalKey, tags, factory, options, memoryEntry!, tmpMemoryLockObj, currentContext, token).ConfigureAwait(false);
-					});
+					StartEagerRefreshWithAsyncFactory(operationId, key, originalKey, tags, factory, options, memoryEntry, tmpMemoryLockObj, token);
 				}
 			}
 
@@ -316,9 +320,9 @@ public partial class FusionCache
 				if (entry is null)
 				{
 					// FACTORY
-					if (isRealFactory == false)
+					if (factory is null)
 					{
-						var value = await factory(null!, CancellationToken.None).ConfigureAwait(false);
+						var value = failSafeDefaultValue.Value;
 						hasNewValue = true;
 
 						entry = FusionCacheMemoryEntry<TValue>.CreateFromOptions(value, GetSerializedValueFromValue(operationId, key, value, options), null, tags, options, isStale, null, null);
@@ -349,7 +353,9 @@ public partial class FusionCache
 							}
 							else
 							{
-								value = await RunUtils.RunAsyncFuncWithTimeoutAsync(ct => factory(ctx, ct), timeout, options.AllowTimedOutFactoryBackgroundCompletion == false, x => factoryTask = x, token).ConfigureAwait(false);
+								// CAPTURE A LOCAL COPY: CAPTURING THE PARAMETER WOULD ALLOCATE THE CLOSURE ON EVERY CALL, HITS INCLUDED
+								var localFactory = factory;
+								value = await RunUtils.RunAsyncFuncWithTimeoutAsync(ct => localFactory(ctx, ct), timeout, options.AllowTimedOutFactoryBackgroundCompletion == false, x => factoryTask = x, token).ConfigureAwait(false);
 							}
 
 							if (ctx.HasFailed)
@@ -519,7 +525,7 @@ public partial class FusionCache
 
 		try
 		{
-			var entry = await GetOrSetEntryInternalAsync<TValue>(operationId, key, originalKey, tagsArray, factory, true, failSafeDefaultValue, options, activity, token).ConfigureAwait(false);
+			var entry = await GetOrSetEntryInternalAsync(operationId, key, originalKey, tagsArray, factory, failSafeDefaultValue, options, activity, token).ConfigureAwait(false);
 
 			if (entry is null)
 			{
@@ -571,7 +577,7 @@ public partial class FusionCache
 
 		try
 		{
-			var entry = await GetOrSetEntryInternalAsync<TValue>(operationId, key, originalKey, tagsArray, (_, _) => Task.FromResult(defaultValue), false, default, options, activity, token).ConfigureAwait(false);
+			var entry = await GetOrSetEntryInternalAsync(operationId, key, originalKey, tagsArray, null, MaybeValue<TValue>.FromValue(defaultValue), options, activity, token).ConfigureAwait(false);
 
 			if (entry is null)
 			{

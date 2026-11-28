@@ -468,6 +468,10 @@ public partial class FusionCache
 				}
 			}
 
+			// DISTRIBUTED LOCK (NOT HANDED OFF TO THE DISTRIBUTED OPERATIONS)
+			if (distributedLockObj is not null)
+				distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+
 			// EVENT
 			_events.OnMiss(operationId, key, activity);
 			_events.OnSet(operationId, key);

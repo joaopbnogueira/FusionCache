@@ -196,6 +196,7 @@ public partial class FusionCache
 		var hasNewValue = false;
 		object? memoryLockObj = null;
 		object? distributedLockObj = null;
+		Action? backgroundCompleteFactory = null;
 
 		try
 		{
@@ -406,7 +407,7 @@ public partial class FusionCache
 
 							ProcessFactoryError(operationId, key, exc);
 
-							MaybeBackgroundCompleteFactory<TValue>(operationId, key, ctx, factoryTask, options, ref memoryLockObj, ref distributedLockObj, activityForFactory);
+							backgroundCompleteFactory = MaybeBackgroundCompleteFactory<TValue>(operationId, key, ctx, factoryTask, options, ref memoryLockObj, ref distributedLockObj, activityForFactory);
 
 							entry = TryActivateFailSafe<TValue>(operationId, key, distributedEntry, memoryEntry, failSafeDefaultValue, options);
 
@@ -444,6 +445,9 @@ public partial class FusionCache
 		}
 		finally
 		{
+			// BACKGROUND FACTORY COMPLETION (IT OWNS THE LOCKS)
+			backgroundCompleteFactory?.Invoke();
+
 			// MEMORY LOCK
 			if (memoryLockObj is not null)
 				memoryLockObj = ReleaseMemoryLock(operationId, key, memoryLockObj);

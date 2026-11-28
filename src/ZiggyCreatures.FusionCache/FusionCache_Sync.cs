@@ -1284,34 +1284,39 @@ public partial class FusionCache
 		RunUtils.RunSyncActionAdvanced(
 			ct1 =>
 			{
-				// DISTRIBUTED CACHE
-				var dca = DistributedCacheAccessor;
-				if (dca.ShouldWrite(options))
+				try
 				{
-					var dcaSuccess = false;
-					try
+					// DISTRIBUTED CACHE
+					var dca = DistributedCacheAccessor;
+					if (dca.ShouldWrite(options))
 					{
-						if (dca!.IsCurrentlyUsable(operationId, key))
+						var dcaSuccess = false;
+						try
 						{
-							dcaSuccess = distributedCacheAction(dca, isBackground, ct1);
+							if (dca!.IsCurrentlyUsable(operationId, key))
+							{
+								dcaSuccess = distributedCacheAction(dca, isBackground, ct1);
+							}
+						}
+						catch
+						{
+							//TryAddAutoRecoveryItem(operationId, key, action, timestamp, options, null);
+							throw;
+						}
+
+						if (dcaSuccess == false)
+						{
+							AutoRecovery.TryAddItem(operationId, key, action, timestamp, options);
+							return;
 						}
 					}
-					catch
-					{
-						//TryAddAutoRecoveryItem(operationId, key, action, timestamp, options, null);
-						throw;
-					}
-
-					if (dcaSuccess == false)
-					{
-						AutoRecovery.TryAddItem(operationId, key, action, timestamp, options);
-						return;
-					}
 				}
-
-				// DISTRIBUTED LOCKER
-				if (distributedLockObj is not null)
-					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+				finally
+				{
+					// DISTRIBUTED LOCKER
+					if (distributedLockObj is not null)
+						distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+				}
 
 				var mustAwaitBackplaneCompletion = isBackground || MustAwaitBackplaneOperations(options);
 				var isBackplaneBackground = isBackground || !mustAwaitBackplaneCompletion;

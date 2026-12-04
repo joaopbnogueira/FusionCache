@@ -1278,6 +1278,16 @@ public partial class FusionCache
 			return;
 		}
 
+		// DISTRIBUTED LOCKER
+		if (distributedLockObj is not null && token.IsCancellationRequested)
+		{
+			ReleaseDistributedLock(operationId, key, distributedLockObj, options, CancellationToken.None);
+			token.ThrowIfCancellationRequested();
+		}
+
+		// THE ACTION RELEASES THE LOCK: THE CALLER'S CANCELLATION MUST NOT SKIP IT OR ABORT IT MIDWAY
+		var actionToken = distributedLockObj is null ? token : CancellationToken.None;
+
 		var mustAwaitCompletion = MustAwaitDistributedOperations(options);
 		var isBackground = !mustAwaitCompletion;
 
@@ -1311,7 +1321,7 @@ public partial class FusionCache
 
 				// DISTRIBUTED LOCKER
 				if (distributedLockObj is not null)
-					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, CancellationToken.None);
 
 				var mustAwaitBackplaneCompletion = isBackground || MustAwaitBackplaneOperations(options);
 				var isBackplaneBackground = isBackground || !mustAwaitBackplaneCompletion;
@@ -1347,7 +1357,7 @@ public partial class FusionCache
 					mustAwaitBackplaneCompletion,
 					null,
 					true,
-					token
+					actionToken
 				);
 			},
 			Timeout.InfiniteTimeSpan,
@@ -1355,8 +1365,12 @@ public partial class FusionCache
 			mustAwaitCompletion,
 			null,
 			true,
-			token
+			actionToken
 		);
+
+		// THE ACTION DID NOT OBSERVE THE CALLER'S CANCELLATION
+		if (mustAwaitCompletion && actionToken != token)
+			token.ThrowIfCancellationRequested();
 	}
 
 	private void DistributedSetEntry<TValue>(string operationId, string key, IFusionCacheEntry entry, FusionCacheEntryOptions options, object? distributedLockObj, CancellationToken token)

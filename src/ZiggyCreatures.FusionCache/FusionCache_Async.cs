@@ -1284,34 +1284,39 @@ public partial class FusionCache
 		await RunUtils.RunAsyncActionAdvancedAsync(
 			async ct1 =>
 			{
-				// DISTRIBUTED CACHE
-				var dca = DistributedCacheAccessor;
-				if (dca.ShouldWrite(options))
+				try
 				{
-					var dcaSuccess = false;
-					try
+					// DISTRIBUTED CACHE
+					var dca = DistributedCacheAccessor;
+					if (dca.ShouldWrite(options))
 					{
-						if (dca!.IsCurrentlyUsable(operationId, key))
+						var dcaSuccess = false;
+						try
 						{
-							dcaSuccess = await distributedCacheAction(dca, isBackground, ct1).ConfigureAwait(false);
+							if (dca!.IsCurrentlyUsable(operationId, key))
+							{
+								dcaSuccess = await distributedCacheAction(dca, isBackground, ct1).ConfigureAwait(false);
+							}
+						}
+						catch
+						{
+							//TryAddAutoRecoveryItem(operationId, key, action, timestamp, options, null);
+							throw;
+						}
+
+						if (dcaSuccess == false)
+						{
+							AutoRecovery.TryAddItem(operationId, key, action, timestamp, options);
+							return;
 						}
 					}
-					catch
-					{
-						//TryAddAutoRecoveryItem(operationId, key, action, timestamp, options, null);
-						throw;
-					}
-
-					if (dcaSuccess == false)
-					{
-						AutoRecovery.TryAddItem(operationId, key, action, timestamp, options);
-						return;
-					}
 				}
-
-				// DISTRIBUTED LOCKER
-				if (distributedLockObj is not null)
-					distributedLockObj = await ReleaseDistributedLockAsync(operationId, key, distributedLockObj, options, token).ConfigureAwait(false);
+				finally
+				{
+					// DISTRIBUTED LOCKER
+					if (distributedLockObj is not null)
+						distributedLockObj = await ReleaseDistributedLockAsync(operationId, key, distributedLockObj, options, token).ConfigureAwait(false);
+				}
 
 				var mustAwaitBackplaneCompletion = isBackground || MustAwaitBackplaneOperations(options);
 				var isBackplaneBackground = isBackground || !mustAwaitBackplaneCompletion;

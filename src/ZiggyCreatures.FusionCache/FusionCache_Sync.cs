@@ -438,7 +438,7 @@ public partial class FusionCache
 
 			// DISTRIBUTED LOCK
 			if (distributedLockObj is not null)
-				distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+				distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, CancellationToken.None);
 
 			throw;
 		}
@@ -452,7 +452,7 @@ public partial class FusionCache
 			{
 				// DISTRIBUTED LOCK
 				if (distributedLockObj is not null)
-					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, CancellationToken.None);
 			}
 		}
 
@@ -1311,7 +1311,7 @@ public partial class FusionCache
 
 				// DISTRIBUTED LOCKER
 				if (distributedLockObj is not null)
-					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, token);
+					distributedLockObj = ReleaseDistributedLock(operationId, key, distributedLockObj, options, CancellationToken.None);
 
 				var mustAwaitBackplaneCompletion = isBackground || MustAwaitBackplaneOperations(options);
 				var isBackplaneBackground = isBackground || !mustAwaitBackplaneCompletion;
